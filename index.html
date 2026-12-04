@@ -265,6 +265,14 @@ async function handleSession(){
 }
 (function setupEvidenceUI(){
  const borrowPanel=document.querySelector('#borrow .panel');
+ const oldItem=document.getElementById('bItem'),oldQty=document.getElementById('bQty');
+ if(oldItem&&oldQty&&!document.getElementById('multiBorrowItems')){
+  oldItem.closest('.field').style.display='none';oldQty.closest('.field').style.display='none';
+  const multi=document.createElement('div');multi.id='multiBorrowItems';multi.className='field';
+  multi.innerHTML='<label>รายการอุปกรณ์ที่ต้องการยืม *</label><div id="borrowItemRows"></div><button type="button" class="secondary" onclick="addBorrowItemRow()" style="margin-top:10px">+ เพิ่มชนิดอุปกรณ์</button><div class="muted small" style="margin-top:6px">เพิ่มอุปกรณ์ได้หลายชนิดในคำขอเดียวกัน โดยระบุจำนวนแยกแต่ละรายการ</div>';
+  oldQty.closest('.field').after(multi);
+  addBorrowItemRow();
+ }
  if(borrowPanel&&!document.getElementById('bEvidence')){
   const box=document.createElement('div');box.className='field';
   box.innerHTML='<label>รูปหลักฐานก่อนรับอุปกรณ์ * (JPG, PNG หรือ WEBP ไม่เกิน 5 MB)</label><input id="bEvidence" type="file" accept="image/jpeg,image/png,image/webp">';
@@ -278,14 +286,25 @@ async function handleSession(){
   returns.insertBefore(panel,returns.children[1]);memberReturnRows=document.getElementById('memberReturnRows');
  }
 })();
+function addBorrowItemRow(selectedId='',quantity=1){
+ const host=document.getElementById('borrowItemRows');if(!host)return;
+ const row=document.createElement('div');row.className='settings-grid borrow-item-row';row.style.cssText='grid-template-columns:minmax(0,2fr) minmax(90px,1fr) auto;gap:10px;align-items:end;margin:10px 0';
+ const options=db.items.filter(i=>i.available>0).map(i=>'<option value="'+esc(i.dbId)+'" '+(i.dbId===selectedId?'selected':'')+'>'+esc(i.name)+' (ว่าง '+i.available+')</option>').join('');
+ row.innerHTML='<div class="field" style="margin:0"><label>ชนิดอุปกรณ์</label><select class="borrow-multi-item">'+(options||'<option value="">ไม่มีอุปกรณ์พร้อมยืม</option>')+'</select></div><div class="field" style="margin:0"><label>จำนวน</label><input class="borrow-multi-qty" type="number" min="1" step="1" value="'+quantity+'"></div><button type="button" class="danger" onclick="this.closest(\'.borrow-item-row\').remove()" title="ลบรายการ">ลบ</button>';
+ host.appendChild(row);
+}
 async function submitBorrow(){
  if(!isApprovedMember)return toast('บัญชีของคุณยังไม่ได้รับอนุมัติ จึงยังยืมอุปกรณ์ไม่ได้');
- const name=bName.value.trim(),code=bCode.value.trim(),id=bItem.value,qty=Number(bQty.value),due=bDue.value,item=db.items.find(i=>i.dbId===id),faculty=bFaculty.value.trim(),major=bMajor.value.trim(),year=bYear.value,file=document.getElementById('bEvidence')?.files?.[0];
- if(!name||!code||!item||!due||qty<1||!faculty||!major||!year||!file)return toast('กรุณากรอกข้อมูลและแนบรูปหลักฐานการยืมให้ครบ');
+ const name=bName.value.trim(),code=bCode.value.trim(),due=bDue.value,faculty=bFaculty.value.trim(),major=bMajor.value.trim(),year=bYear.value,file=document.getElementById('bEvidence')?.files?.[0];
+ const rows=[...document.querySelectorAll('#borrowItemRows .borrow-item-row')];
+ const items=rows.map(row=>({equipment_id:row.querySelector('.borrow-multi-item')?.value,quantity:Number(row.querySelector('.borrow-multi-qty')?.value)}));
+ if(!name||!code||!due||!faculty||!major||!year||!file||!items.length)return toast('กรุณากรอกข้อมูลผู้ยืม เพิ่มอุปกรณ์อย่างน้อย 1 ชนิด และแนบรูปหลักฐาน');
+ if(items.some(x=>!x.equipment_id||!Number.isInteger(x.quantity)||x.quantity<1))return toast('กรุณาเลือกอุปกรณ์และระบุจำนวนให้ถูกต้องทุกรายการ');
+ if(new Set(items.map(x=>x.equipment_id)).size!==items.length)return toast('พบอุปกรณ์ชนิดซ้ำ กรุณารวมจำนวนไว้ในแถวเดียว');
+ for(const entry of items){const item=db.items.find(i=>i.dbId===entry.equipment_id);if(!item||entry.quantity>item.available)return toast('จำนวน'+(item?' '+item.name:'อุปกรณ์')+' ไม่เพียงพอ (มีว่าง '+(item?.available??0)+')');}
  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)return toast('รูปต้องเป็น JPG, PNG หรือ WEBP และมีขนาดไม่เกิน 5 MB');
  if(due<dateNow())return toast('วันคืนต้องไม่เป็นวันย้อนหลัง');
- if(qty>item.available)return toast('จำนวนอุปกรณ์ไม่เพียงพอ');
- const result=await supabaseClient.rpc('create_borrow_request',{p_borrower_name:name,p_borrower_code:code,p_borrower_phone:bPhone.value.trim(),p_affiliation:bAffiliation.value.trim(),p_faculty:faculty,p_major:major,p_study_year:year,p_purpose:bPurpose.value.trim(),p_expected_return_date:due,p_items:[{equipment_id:id,quantity:qty}]});
+ const result=await supabaseClient.rpc('create_borrow_request',{p_borrower_name:name,p_borrower_code:code,p_borrower_phone:bPhone.value.trim(),p_affiliation:bAffiliation.value.trim(),p_faculty:faculty,p_major:major,p_study_year:year,p_purpose:bPurpose.value.trim(),p_expected_return_date:due,p_items:items});
  if(result.error)return toast(result.error.message);
  const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
  const path=currentUser.id+'/'+result.data+'/borrow-'+crypto.randomUUID()+'.'+ext;
@@ -294,8 +313,8 @@ async function submitBorrow(){
  const saved=await supabaseClient.rpc('set_borrow_evidence_path',{p_request_id:result.data,p_path:path});
  if(saved.error)return toast('อัปโหลดรูปแล้ว แต่บันทึกหลักฐานไม่สำเร็จ กรุณาติดต่อ Admin: '+saved.error.message);
  ['bName','bCode','bPhone','bAffiliation','bFaculty','bMajor','bPurpose'].forEach(x=>document.getElementById(x).value='');
- bYear.value='';bQty.value=1;document.getElementById('bEvidence').value='';
- await loadData();toast('ส่งคำขอยืมพร้อมรูปหลักฐานเรียบร้อย กรุณารอ Admin อนุมัติ');
+ bYear.value='';document.getElementById('bEvidence').value='';document.getElementById('borrowItemRows').innerHTML='';addBorrowItemRow();
+ await loadData();toast('ส่งคำขอยืมอุปกรณ์ '+items.length+' ชนิด พร้อมรูปหลักฐานเรียบร้อย กรุณารอ Admin อนุมัติ');
 }
 async function viewEvidence(path){
  const result=await supabaseClient.storage.from('borrow-return-evidence').createSignedUrl(path,300);
