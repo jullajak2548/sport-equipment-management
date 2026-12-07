@@ -342,23 +342,23 @@ function renderReturns(){
  const q=(returnSearch?.value||'').toLowerCase();
  if(role==='admin'){
   const pending=db.loans.filter(l=>l.status==='pending');
-  pendingRows.innerHTML=pending.length?pending.map(l=>'<tr><td>'+esc(l.name)+'<div class="muted small">'+esc(l.code)+'</div></td><td>'+esc(l.itemName)+'</td><td>'+l.qty+'</td><td>'+fmt(l.due)+'</td><td>'+(l.borrowEvidence?'<button class="secondary" onclick="viewEvidence(\''+esc(l.borrowEvidence)+'\')">ดูรูป</button>':'<span class="pill overdue">ไม่มีรูป</span>')+'</td><td>'+esc(l.purpose||'-')+'</td><td><div class="actions"><button class="success" onclick="approveRequest(\''+l.id+'\')" '+(!l.borrowEvidence?'disabled':'')+'>อนุมัติ</button><button class="danger" onclick="rejectRequest(\''+l.id+'\')">ปฏิเสธ</button></div></td></tr>').join(''):'<tr><td colspan="7" class="empty">ไม่มีคำขอรออนุมัติ</td></tr>';
+  pendingRows.innerHTML=pending.length?pending.map(l=>'<tr><td>'+esc(l.name)+'<div class="muted small">'+esc(l.code)+'</div></td><td>'+esc(l.itemName)+'</td><td>'+l.qty+'</td><td>'+fmt(l.due)+'</td><td>'+(l.borrowEvidence?'<button class="secondary" onclick="viewEvidence(\\''+esc(l.borrowEvidence)+'\\')">ดูรูป</button>':'<span class="pill overdue">ไม่มีรูป</span>')+'</td><td>'+esc(l.purpose||'-')+'</td><td><div class="actions"><button class="success" onclick="approveRequest(\\''+l.id+'\\')" '+(!l.borrowEvidence?'disabled':'')+'>อนุมัติ</button><button class="danger" onclick="rejectRequest(\\''+l.id+'\\')">ปฏิเสธ</button></div></td></tr>').join(''):'<tr><td colspan="7" class="empty">ไม่มีคำขอรออนุมัติ</td></tr>';
   const arr=db.loans.filter(l=>l.status==='approved'&&!l.returned&&(l.name+l.code+l.itemName).toLowerCase().includes(q));
-  returnRows.innerHTML=arr.length?arr.map(l=>'<tr><td>'+esc(l.name)+'<div class="muted small">'+esc(l.code)+'</div></td><td>'+esc(l.itemName)+'</td><td>'+l.qty+'</td><td>'+fmt(l.due)+'</td><td>'+(l.returnEvidence?'<button class="secondary" onclick="viewEvidence(\''+esc(l.returnEvidence)+'\')">ดูรูป</button>':'<span class="pill overdue">รอสมาชิกแนบรูป</span>')+'</td><td>'+ (l.returnEvidence?'<span class="pill borrowed">รอตรวจรับคืน</span>':'<span class="pill available">กำลังถูกยืม</span>')+'</td><td>'+(l.returnEvidence?'<button class="success" onclick="returnLoan(\''+l.itemRowId+'\')">ยืนยันรับคืน</button>':'-')+'</td></tr>').join(''):'<tr><td colspan="7" class="empty">ไม่มีรายการค้างคืน</td></tr>';
- }else{
-  const active=db.loans.filter(l=>l.status==='approved'&&!l.returned&&l.userId===currentUser.id);
-  const grouped=new Map();
-  active.forEach(l=>{if(!grouped.has(l.id))grouped.set(l.id,[]);grouped.get(l.id).push(l);});
-  const rows=Array.from(grouped.entries());
-  memberReturnRows=document.getElementById('memberReturnRows');
-  const ownPanel=document.getElementById('memberReturnPanel');
-  if(ownPanel)ownPanel.classList.toggle('hidden',role!=='admin'&&!isApprovedMember);
-  if(memberReturnRows)memberReturnRows.innerHTML=rows.length?rows.map(([id,items])=>{
-   const first=items[0],label=items.map(x=>x.itemName+' × '+x.qty).join(', ');
-   const evidence=first.returnEvidence?'<span class="pill borrowed">ส่งรูปแล้ว</span><div class="muted small">'+evidenceTime(first.returnEvidenceAt)+' · รอ Admin ตรวจสอบ</div>':'<input type="file" id="returnFile_'+id+'" accept="image/jpeg,image/png,image/webp"><button class="primary" onclick="uploadReturnEvidence(\''+id+'\')">แนบรูปและแจ้งคืน</button>';
-   return '<tr><td>'+esc(label)+'</td><td>'+items.reduce((a,x)=>a+x.qty,0)+'</td><td>'+fmt(first.due)+'</td><td>'+evidence+'</td></tr>';
-  }).join(''):'<tr><td colspan="4" class="empty">ไม่มีอุปกรณ์ที่กำลังยืม</td></tr>';
+  returnRows.innerHTML=arr.length?arr.map(l=>'<tr><td>'+esc(l.name)+'<div class="muted small">'+esc(l.code)+'</div></td><td>'+esc(l.itemName)+'</td><td>'+l.qty+'</td><td>'+fmt(l.due)+'</td><td>'+(l.returnEvidence?'<button class="secondary" onclick="viewEvidence(\\''+esc(l.returnEvidence)+'\\')">ดูรูป</button>':'<span class="pill overdue">รอสมาชิกแนบรูป</span>')+'</td><td>'+(l.returnEvidence?'<span class="pill borrowed">รอตรวจรับคืน</span>':'<span class="pill available">กำลังถูกยืม</span>')+'</td><td>'+(l.returnEvidence?'<button class="success" onclick="returnLoan(\\''+l.itemRowId+'\\')">ยืนยันรับคืน</button>':'-')+'</td></tr>').join(''):'<tr><td colspan="7" class="empty">ไม่มีรายการค้างคืน</td></tr>';
  }
+ // แสดงรายการที่บัญชีปัจจุบันยืมเอง ทั้งสมาชิกและ Admin
+ const active=db.loans.filter(l=>l.status==='approved'&&!l.returned&&l.userId===currentUser?.id);
+ const grouped=new Map();
+ active.forEach(l=>{if(!grouped.has(l.id))grouped.set(l.id,[]);grouped.get(l.id).push(l);});
+ const rows=Array.from(grouped.entries());
+ memberReturnRows=document.getElementById('memberReturnRows');
+ const ownPanel=document.getElementById('memberReturnPanel');
+ if(ownPanel)ownPanel.classList.toggle('hidden',role!=='admin'&&!isApprovedMember);
+ if(memberReturnRows)memberReturnRows.innerHTML=rows.length?rows.map(([id,items])=>{
+  const first=items[0],label=items.map(x=>x.itemName+' × '+x.qty).join(', ');
+  const evidence=first.returnEvidence?'<span class="pill borrowed">ส่งรูปแล้ว</span><div class="muted small">'+evidenceTime(first.returnEvidenceAt)+' · รอ Admin ตรวจสอบ</div>':'<input type="file" id="returnFile_'+id+'" accept="image/jpeg,image/png,image/webp"><button class="primary" onclick="uploadReturnEvidence(\\''+id+'\\')">แนบรูปและแจ้งคืน</button>';
+  return '<tr><td>'+esc(label)+'</td><td>'+items.reduce((a,x)=>a+x.qty,0)+'</td><td>'+fmt(first.due)+'</td><td>'+evidence+'</td></tr>';
+ }).join(''):'<tr><td colspan="4" class="empty">ไม่มีอุปกรณ์ที่กำลังยืมด้วยบัญชีนี้</td></tr>';
 }
 async function returnLoan(itemRowId){
  if(role!=='admin')return;
