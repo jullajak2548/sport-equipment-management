@@ -201,7 +201,7 @@ async function _baseLoadDataOriginal(){
  const reqs=loansRes.data||[];
  let itemRows=[];
  if(reqs.length){const ids=reqs.map(x=>x.id);const ir=await supabaseClient.from('borrow_request_items').select('*').in('request_id',ids);if(ir.error)console.error(ir.error);itemRows=ir.data||[];}
- db.loans=itemRows.map(it=>{const req=reqs.find(x=>x.id===it.request_id)||{};const item=db.items.find(x=>x.dbId===it.equipment_id)||{};const returned=it.returned_good+it.returned_damaged+it.returned_lost>=it.quantity;return {id:req.id,itemRowId:it.id,itemId:item.id||it.equipment_id,itemDbId:it.equipment_id,itemName:item.name||'อุปกรณ์',qty:it.quantity,name:req.borrower_name||currentProfile?.full_name||'',code:req.borrower_code||'',phone:req.borrower_phone||'',affiliation:req.affiliation||'',faculty:req.faculty||'',major:req.major||'',year:req.study_year||'',due:req.expected_return_date,created:(req.created_at||'').slice(0,10),returned:req.status==='returned'||returned,returnDate:returned?(req.updated_at||'').slice(0,10):'',status:req.status,purpose:req.purpose||'',condition:it.return_note||''};});
+ db.loans=itemRows.map(it=>{const req=reqs.find(x=>x.id===it.request_id)||{};const item=db.items.find(x=>x.dbId===it.equipment_id)||{};const returned=it.returned_good+it.returned_damaged+it.returned_lost>=it.quantity;return {id:req.id,userId:req.user_id||null,itemRowId:it.id,itemId:item.id||it.equipment_id,itemDbId:it.equipment_id,itemName:item.name||'อุปกรณ์',qty:it.quantity,name:req.borrower_name||currentProfile?.full_name||'',code:req.borrower_code||'',phone:req.borrower_phone||'',affiliation:req.affiliation||'',faculty:req.faculty||'',major:req.major||'',year:req.study_year||'',due:req.expected_return_date,created:(req.created_at||'').slice(0,10),returned:req.status==='returned'||returned,returnDate:returned?(req.updated_at||'').slice(0,10):'',status:req.status,purpose:req.purpose||'',condition:it.return_note||''};});
  db.reports=(reportsRes.data||[]).map(r=>({id:r.id,date:(r.created_at||'').slice(0,10),item:db.items.find(i=>i.dbId===r.equipment_id)?.name||'ไม่ระบุ',type:r.report_type==='lost'?'สูญหาย':r.report_type==='damaged'?'ชำรุด':'อื่น ๆ',detail:r.details,by:r.user_id===currentUser.id?(currentProfile.full_name||currentProfile.email):'สมาชิก',status:r.status}));
  db.settings={...seedSettings,...(settingsRes.data?.value||{})};applySettings();
  if(role==='admin')await loadMembers();
@@ -281,7 +281,7 @@ async function handleSession(){
  }
  const returns=document.getElementById('returns');
  if(returns&&!document.getElementById('memberReturnPanel')){
-  const panel=document.createElement('div');panel.id='memberReturnPanel';panel.className='panel member-only hidden';
+  const panel=document.createElement('div');panel.id='memberReturnPanel';panel.className='panel';
   panel.innerHTML='<div class="panel-head"><h3>อุปกรณ์ที่ฉันกำลังยืม</h3></div><div class="table-wrap"><table><thead><tr><th>อุปกรณ์</th><th>จำนวน</th><th>กำหนดคืน</th><th>หลักฐานการคืน</th></tr></thead><tbody id="memberReturnRows"></tbody></table></div>';
   returns.insertBefore(panel,returns.children[1]);memberReturnRows=document.getElementById('memberReturnRows');
  }
@@ -323,7 +323,9 @@ async function viewEvidence(path){
  modalBack.classList.add('show');
 }
 async function uploadReturnEvidence(requestId){
- if(!isApprovedMember)return toast('บัญชีของคุณยังไม่ได้รับอนุมัติ');
+ if(role!=='admin'&&!isApprovedMember)return toast('บัญชีของคุณยังไม่ได้รับอนุมัติ');
+ const ownRequest=db.loans.find(l=>l.id===requestId&&l.userId===currentUser.id);
+ if(!ownRequest)return toast('คุณสามารถแนบหลักฐานคืนได้เฉพาะรายการที่ยืมด้วยบัญชีนี้');
  const file=document.getElementById('returnFile_'+requestId)?.files?.[0];
  if(!file)return toast('กรุณาเลือกรูปหลักฐานการคืน');
  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)return toast('รูปต้องเป็น JPG, PNG หรือ WEBP และมีขนาดไม่เกิน 5 MB');
@@ -344,11 +346,13 @@ function renderReturns(){
   const arr=db.loans.filter(l=>l.status==='approved'&&!l.returned&&(l.name+l.code+l.itemName).toLowerCase().includes(q));
   returnRows.innerHTML=arr.length?arr.map(l=>'<tr><td>'+esc(l.name)+'<div class="muted small">'+esc(l.code)+'</div></td><td>'+esc(l.itemName)+'</td><td>'+l.qty+'</td><td>'+fmt(l.due)+'</td><td>'+(l.returnEvidence?'<button class="secondary" onclick="viewEvidence(\''+esc(l.returnEvidence)+'\')">ดูรูป</button>':'<span class="pill overdue">รอสมาชิกแนบรูป</span>')+'</td><td>'+ (l.returnEvidence?'<span class="pill borrowed">รอตรวจรับคืน</span>':'<span class="pill available">กำลังถูกยืม</span>')+'</td><td>'+(l.returnEvidence?'<button class="success" onclick="returnLoan(\''+l.itemRowId+'\')">ยืนยันรับคืน</button>':'-')+'</td></tr>').join(''):'<tr><td colspan="7" class="empty">ไม่มีรายการค้างคืน</td></tr>';
  }else{
-  const active=db.loans.filter(l=>l.status==='approved'&&!l.returned);
+  const active=db.loans.filter(l=>l.status==='approved'&&!l.returned&&l.userId===currentUser.id);
   const grouped=new Map();
   active.forEach(l=>{if(!grouped.has(l.id))grouped.set(l.id,[]);grouped.get(l.id).push(l);});
   const rows=Array.from(grouped.entries());
   memberReturnRows=document.getElementById('memberReturnRows');
+  const ownPanel=document.getElementById('memberReturnPanel');
+  if(ownPanel)ownPanel.classList.toggle('hidden',role!=='admin'&&!isApprovedMember);
   if(memberReturnRows)memberReturnRows.innerHTML=rows.length?rows.map(([id,items])=>{
    const first=items[0],label=items.map(x=>x.itemName+' × '+x.qty).join(', ');
    const evidence=first.returnEvidence?'<span class="pill borrowed">ส่งรูปแล้ว</span><div class="muted small">'+evidenceTime(first.returnEvidenceAt)+' · รอ Admin ตรวจสอบ</div>':'<input type="file" id="returnFile_'+id+'" accept="image/jpeg,image/png,image/webp"><button class="primary" onclick="uploadReturnEvidence(\''+id+'\')">แนบรูปและแจ้งคืน</button>';
